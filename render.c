@@ -104,41 +104,66 @@ static const unsigned char font[][7] = {
 };
 _Static_assert(sizeof font / sizeof *font == sizeof glyphs - 1, "glyph coverage");
 
-static const unsigned char *read_glyph(const char **text)
+typedef struct {
+    const unsigned char *shape, *mark;
+    int mark_row;
+} Glyph;
+
+static const unsigned char *letter(unsigned char code)
 {
-    const unsigned char first = (unsigned char)*(*text)++;
-    if (first == 0xc3 && ((unsigned char)**text & 0xc0) == 0x80) {
-        static const unsigned char a_grave[] = {8,4,14,17,31,17,17};
-        static const unsigned char a_tilde[] = {13,18,14,17,31,17,17};
-        static const unsigned char c_cedilla[] = {14,17,16,16,17,14,6};
-        static const unsigned char e_acute[] = {2,4,31,16,30,16,31};
-        static const unsigned char i_acute[] = {2,4,14,4,4,4,14};
-        static const unsigned char o_acute[] = {2,4,14,17,17,17,14};
-        switch ((unsigned char)*(*text)++) {
-        case 0x80: return a_grave;
-        case 0x83: return a_tilde;
-        case 0x87: return c_cedilla;
-        case 0x89: return e_acute;
-        case 0x8d: return i_acute;
-        case 0x93: return o_acute;
-        default: return NULL;
-        }
-    }
-    const char *glyph = strchr(glyphs, first);
+    const char *glyph = code ? strchr(glyphs, code) : NULL;
     return glyph ? font[glyph - glyphs] : NULL;
+}
+
+/* Accented capitals keep the full letter. The two-row mark sits above it,
+   after a blank row, or under it for the cedilla. */
+static Glyph read_glyph(const char **text)
+{
+    static const unsigned char acute[] = {2, 4}, grave[] = {8, 4},
+                               circumflex[] = {4, 10}, tilde[] = {13, 22},
+                               cedilla[] = {4, 12};
+    static const struct {
+        unsigned char code;
+        char base;
+        const unsigned char *mark;
+    } accented[] = {
+        {0x80, 'A', grave}, {0x81, 'A', acute}, {0x82, 'A', circumflex},
+        {0x83, 'A', tilde}, {0x87, 'C', cedilla}, {0x89, 'E', acute},
+        {0x8a, 'E', circumflex}, {0x8d, 'I', acute}, {0x93, 'O', acute},
+        {0x94, 'O', circumflex}, {0x95, 'O', tilde}, {0x9a, 'U', acute}
+    };
+    const unsigned char first = (unsigned char)*(*text)++;
+    if (first < 0x80)
+        return (Glyph){letter(first), NULL, 0};
+
+    const unsigned char second = (unsigned char)**text;
+    while (((unsigned char)**text & 0xc0) == 0x80)
+        ++*text;
+    for (size_t i = 0; first == 0xc3 && i < sizeof accented / sizeof *accented; ++i)
+        if (accented[i].code == second)
+            return (Glyph){letter((unsigned char)accented[i].base), accented[i].mark,
+                           accented[i].mark == cedilla ? 7 : -3};
+    return (Glyph){NULL, NULL, 0};
+}
+
+static void glyph_rows(Canvas c, int x, int y, unsigned scale, uint32_t color,
+                       const unsigned char *rows, unsigned count)
+{
+    for (unsigned row = 0; row < count; ++row)
+        for (unsigned col = 0; col < 5; ++col)
+            if (rows[row] & (16u >> col))
+                fill(c, x + (int)(col * scale), y + (int)(row * scale),
+                     (int)scale, (int)scale, color);
 }
 
 static void label(Canvas c, int x, int y, unsigned scale, uint32_t color, const char *text)
 {
     while (*text) {
-        const unsigned char *shape = read_glyph(&text);
-        if (shape) {
-            for (unsigned row = 0; row < 7; ++row)
-                for (unsigned col = 0; col < 5; ++col)
-                    if (shape[row] & (16u >> col))
-                        fill(c, x + (int)(col * scale), y + (int)(row * scale),
-                             (int)scale, (int)scale, color);
-        }
+        const Glyph glyph = read_glyph(&text);
+        if (glyph.shape)
+            glyph_rows(c, x, y, scale, color, glyph.shape, 7);
+        if (glyph.mark)
+            glyph_rows(c, x, y + glyph.mark_row * (int)scale, scale, color, glyph.mark, 2);
         x += (int)scale * 6;
     }
 }
@@ -279,6 +304,11 @@ static void draw_gate(Canvas c, const Gate *gate, unsigned tick)
     fill(c, x - 4, bottom - 4, w + 8, 4, STEEL);
     for (int stripe = -3; stripe < w + 4; stripe += 5)
         line(c, x + stripe, bottom - 1, x + stripe + 2, bottom - 3, 0x9d765b);
+    /* The emitters stay visible while idle, so the hazard reads before it fires. */
+    fill(c, x, y, 2, bottom - y - 4, 0x3d5a70);
+    fill(c, x + w - 2, y, 2, bottom - y - 4, 0x3d5a70);
+    fill(c, x - 1, y - 2, 4, 2, STEEL);
+    fill(c, x + w - 3, y - 2, 4, 2, STEEL);
     if (state == GATE_LIVE) {
         fill(c, x, y, w, bottom - y - 4, 0x803d59);
         line(c, x, y, x, bottom - 5, 0xa84a69);
@@ -355,11 +385,10 @@ static void station(Canvas c, const Game *g)
             spark_cell(c, cells[i], g->tick + i * 37);
 }
 
-static void astronaut(Canvas c, const Game *g)
+static void astronaut(Canvas c, const Game *g, int world_x, int y)
 {
     const Player p = g->player;
-    const int x = (int)roundf(p.x) - c.scroll;
-    const int y = (int)roundf(p.y);
+    const int x = world_x - c.scroll;
     const int step = p.grounded && fabsf(p.vx) > 35.0f ? (int)((g->tick / 8) % 3) - 1 : 0;
     if (p.boost_seconds > 0) {
         const int origin = x + (p.facing > 0 ? 0 : 14);
@@ -423,8 +452,21 @@ static void route(Canvas c, const Game *g)
     pixel(c, player_x, ROUTE_Y + 3, WHITE);
 }
 
+enum { JUMP_HINT_END = 130, BOOST_HINT_START = 680, BOOST_HINT_END = 1320 };
+
+static void format_time(char *text, size_t size, const char *prefix, unsigned ticks)
+{
+    const unsigned tenths = ticks * 10u / STEPS_PER_SECOND;
+    snprintf(text, size, "%s%02u:%02u.%u", prefix, tenths / 600u, tenths / 10u % 60u,
+             tenths % 10u);
+}
+
 static const char *play_hint(const Game *g, uint32_t *color)
 {
+    if (g->restart_steps > 0) {
+        *color = AMBER;
+        return "SEGURE R PARA REINICIAR";
+    }
     if (g->notice_seconds > 0) {
         switch (g->notice) {
         case NOTICE_CELL:
@@ -447,10 +489,10 @@ static const char *play_hint(const Game *g, uint32_t *color)
         *color = TEAL;
         return "E / ATIVAR ANTENA";
     }
-    if (g->player.x < 130 && !(g->cells & 1u))
+    if (g->player.x < JUMP_HINT_END && !(g->cells & 1u))
         return "SEGURE ESPAÇO PARA SALTAR MAIS ALTO";
-    if (g->player.x > 797 && g->player.x < 1112)
-        return "PULE E USE SHIFT OU X NO AR PARA IMPULSIONAR";
+    if (g->player.x > BOOST_HINT_START && g->player.x < BOOST_HINT_END)
+        return "PULE E APERTE SHIFT OU X PARA IMPULSIONAR";
     return game_cell_count(g) == CELL_COUNT ? "SIGA ATÉ A ANTENA" : "RECUPERE AS CÉLULAS";
 }
 
@@ -475,13 +517,21 @@ static void interface(Canvas c, const Game *g)
     route(c, g);
     fill(c, 0, 254, VIEW_WIDTH, 16, BLACK);
     fill(c, 0, 254, VIEW_WIDTH, 1, OUTLINE);
+    if (g->mode != PLAYING)
+        return;
     uint32_t color = WHITE;
     const char *message = play_hint(g, &color);
     label(c, 12, 258, 1, color, message);
-    label(c, 327, 258, 1, MUTED, "R / REINICIAR   P / PAUSA");
+    if (g->restart_steps > 0) {
+        const int bar = 12 + label_width(message, 1) + 8;
+        fill(c, bar, 259, 52, 5, OUTLINE);
+        fill(c, bar + 1, 260, (int)(50 * g->restart_steps / RESTART_HOLD_STEPS), 3, AMBER);
+    }
+    const char *keys = "SEGURE R / REINICIAR   P / PAUSA";
+    label(c, VIEW_WIDTH - 12 - label_width(keys, 1), 258, 1, MUTED, keys);
 }
 
-static void title_scene(Canvas c)
+static void title_scene(Canvas c, const Game *g)
 {
     const int left = 22;
     fill(c, 13, 31, 266, 173, 0x090f22);
@@ -496,6 +546,11 @@ static void title_scene(Canvas c)
     fill(c, left, 168, 106, 23, OUTLINE);
     fill(c, left + 1, 169, 104, 21, PANEL);
     label(c, left + 9, 176, 1, AMBER, "ENTER / INICIAR");
+    if (g->best_ticks) {
+        char record[24];
+        format_time(record, sizeof record, "RECORDE ", g->best_ticks);
+        label(c, left + 118, 176, 1, MUTED, record);
+    }
     fill(c, 0, 254, VIEW_WIDTH, 16, BLACK);
     fill(c, 0, 254, VIEW_WIDTH, 1, OUTLINE);
     centered(c, 258, 1, MUTED, "SETAS OU A/D / MOVER   ESPAÇO / PULAR");
@@ -506,7 +561,7 @@ static void overlay(Canvas c, const Game *g)
     if (g->mode == PLAYING)
         return;
     if (g->mode == TITLE) {
-        title_scene(c);
+        title_scene(c, g);
         return;
     }
 
@@ -521,21 +576,33 @@ static void overlay(Canvas c, const Game *g)
     } else {
         centered(c, 86, 2, TEAL, "SINAL RESTABELECIDO");
         centered(c, 115, 1, WHITE, "A ESTAÇÃO VOLTOU A TRANSMITIR.");
-        char stats[64];
-        const unsigned time = g->tick / STEPS_PER_SECOND;
-        snprintf(stats, sizeof stats, "TEMPO %02u:%02u   RETORNOS %u", time / 60,
-                 time % 60, g->falls);
-        centered(c, 142, 1, MUTED, stats);
+        char buffer[24], stats[64];
+        format_time(buffer, sizeof buffer, "TEMPO ", g->tick);
+        snprintf(stats, sizeof stats, "%s   RETORNOS %u", buffer, g->falls);
+        centered(c, 137, 1, MUTED, stats);
+        if (g->new_record) {
+            centered(c, 152, 1, AMBER, "NOVO RECORDE!");
+        } else {
+            format_time(buffer, sizeof buffer, "RECORDE ", g->best_ticks);
+            centered(c, 152, 1, MUTED, buffer);
+        }
         centered(c, 176, 1, AMBER, "ENTER / JOGAR DE NOVO");
     }
 }
 
-void draw_game(uint32_t frame[VIEW_WIDTH * VIEW_HEIGHT], const Game *g)
+void draw_game(uint32_t frame[VIEW_WIDTH * VIEW_HEIGHT], const Game *g, float alpha)
 {
-    Canvas c = {frame, (int)g->camera};
+    /* Draw between the last two steps so motion stays even at any frame rate.
+       The scroll comes from the astronaut's pixel, so the astronaut keeps a
+       steady place on screen while the camera follows. */
+    const float x = g->previous_x + (g->player.x - g->previous_x) * alpha;
+    const float y = g->previous_y + (g->player.y - g->previous_y) * alpha;
+    const float camera = g->previous_camera + (g->camera - g->previous_camera) * alpha;
+    const int player_x = (int)lroundf(x);
+    Canvas c = {frame, player_x - (int)lroundf(x - camera)};
     sky(c, g->tick);
     station(c, g);
-    astronaut(c, g);
+    astronaut(c, g, player_x, (int)lroundf(y));
     interface(c, g);
     overlay(c, g);
 }

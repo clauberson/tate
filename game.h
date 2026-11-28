@@ -7,11 +7,18 @@
 enum {
     VIEW_WIDTH = 480,
     VIEW_HEIGHT = 270,
-    WORLD_WIDTH = 1264,
+    WORLD_WIDTH = 1472,
     LIQUID_Y = 247,
-    BEACON_COUNT = 2,
+    BEACON_COUNT = 3,
     CELL_COUNT = 3,
-    STEPS_PER_SECOND = 120
+    STEPS_PER_SECOND = 120,
+    PLAYER_WIDTH = 14,
+    PLAYER_HEIGHT = 22,
+    AIR_ACCELERATION = 1450,
+    GATE_CYCLE = 264,
+    GATE_WARNING_AT = 108,
+    GATE_LIVE_AT = 150,
+    RESTART_HOLD_STEPS = STEPS_PER_SECOND / 2
 };
 
 #define STEP_SECONDS (1.0f / STEPS_PER_SECOND)
@@ -33,7 +40,7 @@ typedef struct {
 } Player;
 
 typedef struct {
-    bool left, right, jump_pressed, jump_held, boost_pressed, use_pressed;
+    bool left, right, jump_pressed, jump_held, boost_pressed, use_pressed, restart_held;
 } Input;
 
 typedef enum { TITLE, PLAYING, PAUSED, COMPLETE } Mode;
@@ -50,6 +57,12 @@ typedef struct {
     Notice notice;
     float notice_seconds;
     float camera;
+    /* Position before the last step, so drawing can interpolate between steps. */
+    float previous_x, previous_y, previous_camera;
+    unsigned restart_steps;
+    bool restart_ready;
+    unsigned best_ticks;
+    bool new_record;
 } Game;
 
 extern const Rect platforms[];
@@ -61,11 +74,12 @@ extern const Rect antenna;
 extern const Rect beacons[BEACON_COUNT];
 
 void game_start(Game *game);
+void game_restart(Game *game);
 void game_step(Game *game, Input input);
 unsigned game_cell_count(const Game *game);
 bool game_near_antenna(const Game *game);
 GateState gate_state(const Gate *gate, unsigned tick);
 
-void draw_game(uint32_t frame[VIEW_WIDTH * VIEW_HEIGHT], const Game *game);
+void draw_game(uint32_t frame[VIEW_WIDTH * VIEW_HEIGHT], const Game *game, float alpha);
 
 #endif

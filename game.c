@@ -1,39 +1,43 @@
 #include "game.h"
 
 #include <math.h>
+#include <stddef.h>
 
 enum {
-    PLAYER_WIDTH = 14,
-    PLAYER_HEIGHT = 22,
     JUMP_IMPULSE = 396,
     GRAVITY = 1050,
     RUN_SPEED = 178,
-    BOOST_SPEED = 510
+    BOOST_SPEED = 510,
+    GROUND_ACCELERATION = 1900,
+    START_X = 38,
+    START_FLOOR = 228
 };
 
+/* Ground C holds a safe practice jump: from the ledge at 693 only a boost
+   reaches the ledge at 917, and a miss lands on solid floor. */
 const Rect platforms[] = {
-    {0, 228, 213, 48}, {274, 228, 284, 48}, {626, 228, 251, 48},
-    {1062, 228, 202, 48},
+    {0, 228, 213, 48}, {274, 228, 284, 48}, {626, 228, 459, 48},
+    {1270, 228, 202, 48},
     {139, 185, 68, 10}, {230, 161, 45, 10}, {293, 183, 72, 10},
     {401, 192, 53, 10}, {474, 153, 64, 10}, {573, 188, 57, 10},
-    {693, 181, 49, 10}, {767, 144, 59, 10}, {847, 181, 30, 10}
+    {693, 181, 49, 10}, {917, 150, 50, 10}
 };
 const unsigned platform_count = sizeof platforms / sizeof *platforms;
 
 const Rect cells[CELL_COUNT] = {
-    {245, 137, 14, 18}, {502, 129, 14, 18}, {791, 120, 14, 18}
+    {245, 137, 14, 18}, {502, 129, 14, 18}, {935, 126, 14, 18}
 };
 
 const Gate gates[] = {
     {{653, 201, 14, 27}, 60},
-    {{1146, 201, 14, 27}, 168}
+    {{1354, 201, 14, 27}, 168}
 };
 const unsigned gate_count = sizeof gates / sizeof *gates;
 
 const Rect beacons[BEACON_COUNT] = {
-    {378, 199, 17, 29}, {1087, 199, 17, 29}
+    {378, 199, 17, 29}, {1020, 199, 17, 29}, {1295, 199, 17, 29}
 };
-const Rect antenna = {1198, 182, 36, 46};
+const Rect antenna = {1406, 182, 36, 46};
 
 static Rect body(const Player *p)
 {
@@ -48,16 +52,29 @@ static bool overlap(Rect a, Rect b)
 
 static void respawn(Game *g)
 {
-    const float x = g->checkpoint ? beacons[g->checkpoint - 1].x : 38.0f;
-    g->player = (Player){.x = x, .y = 228 - PLAYER_HEIGHT, .facing = 1,
+    const Rect *beacon = g->checkpoint ? &beacons[g->checkpoint - 1] : NULL;
+    const float x = beacon ? beacon->x : START_X;
+    const float ground = beacon ? beacon->y + beacon->h : START_FLOOR;
+    g->player = (Player){.x = x, .y = ground - PLAYER_HEIGHT, .facing = 1,
                          .grounded = true, .boost_available = true};
     g->camera = fminf(fmaxf(x - VIEW_WIDTH * .42f, 0), WORLD_WIDTH - VIEW_WIDTH);
+    /* A respawn is a cut, not a movement: never interpolate across it. */
+    g->previous_x = g->player.x;
+    g->previous_y = g->player.y;
+    g->previous_camera = g->camera;
 }
 
 void game_start(Game *g)
 {
     *g = (Game){.mode = PLAYING};
     respawn(g);
+}
+
+void game_restart(Game *g)
+{
+    const unsigned best = g->best_ticks;
+    game_start(g);
+    g->best_ticks = best;
 }
 
 static void notify(Game *g, Notice notice, float seconds)
@@ -110,10 +127,10 @@ unsigned game_cell_count(const Game *g)
 
 GateState gate_state(const Gate *gate, unsigned tick)
 {
-    const unsigned position = (tick % 264u + gate->phase) % 264u;
-    if (position >= 150u)
+    const unsigned position = (tick % GATE_CYCLE + gate->phase) % GATE_CYCLE;
+    if (position >= GATE_LIVE_AT)
         return GATE_LIVE;
-    return position >= 108u ? GATE_WARNING : GATE_IDLE;
+    return position >= GATE_WARNING_AT ? GATE_WARNING : GATE_IDLE;
 }
 
 bool game_near_antenna(const Game *g)
@@ -129,7 +146,19 @@ void game_step(Game *g, Input input)
     if (g->mode != PLAYING)
         return;
 
+    /* R must be held, and released after a restart before it counts again. */
+    if (!input.restart_held)
+        g->restart_ready = true;
+    g->restart_steps = input.restart_held && g->restart_ready ? g->restart_steps + 1 : 0;
+    if (g->restart_steps >= RESTART_HOLD_STEPS) {
+        game_restart(g);
+        return;
+    }
+
     Player *p = &g->player;
+    g->previous_x = p->x;
+    g->previous_y = p->y;
+    g->previous_camera = g->camera;
     ++g->tick;
     g->notice_seconds = fmaxf(0, g->notice_seconds - STEP_SECONDS);
     if (g->notice_seconds == 0)
@@ -157,7 +186,8 @@ void game_step(Game *g, Input input)
         p->vy = 0;
     } else {
         const float delta = direction * RUN_SPEED - p->vx;
-        const float acceleration = (p->grounded ? 1900.0f : 1450.0f) * STEP_SECONDS;
+        const float acceleration =
+            (float)(p->grounded ? GROUND_ACCELERATION : AIR_ACCELERATION) * STEP_SECONDS;
         p->vx += fminf(fmaxf(delta, -acceleration), acceleration);
         if (!input.jump_held && p->vy < -235)
             p->vy = -235;
@@ -200,10 +230,14 @@ void game_step(Game *g, Input input)
     }
 
     if (input.use_pressed && game_near_antenna(g)) {
-        if (game_cell_count(g) == CELL_COUNT)
+        if (game_cell_count(g) == CELL_COUNT) {
             g->mode = COMPLETE;
-        else
+            g->new_record = !g->best_ticks || g->tick < g->best_ticks;
+            if (g->new_record)
+                g->best_ticks = g->tick;
+        } else {
             notify(g, NOTICE_ANTENNA, 2.4f);
+        }
     }
 
     const float look_ahead = p->vx * .22f;

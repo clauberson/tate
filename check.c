@@ -17,7 +17,7 @@ static void navigate(Game *g, float target, bool jump, unsigned boost_step)
 {
     for (unsigned step = 0; step < 150; ++step) {
         const Player *p = &g->player;
-        const float estimate = p->x + p->vx * fabsf(p->vx) / (2 * 1450);
+        const float estimate = p->x + p->vx * fabsf(p->vx) / (2 * AIR_ACCELERATION);
         game_step(g, (Input){.left = estimate > target + 1.2f,
                              .right = estimate < target - 1.2f,
                              .jump_pressed = step == 0 && jump,
@@ -26,7 +26,7 @@ static void navigate(Game *g, float target, bool jump, unsigned boost_step)
     }
 }
 
-enum { NO_BOOST = 150, CROSSING_BOOST = 42 };
+enum { NO_BOOST = 150, CROSSING_BOOST = 42, PRACTICE_BOOST = 32 };
 
 static void walk(Game *g, float x)
 {
@@ -36,7 +36,7 @@ static void walk(Game *g, float x)
 static void expect_landing(const Game *g, float x, float floor)
 {
     expect(fabsf(g->player.x - x) < 4 && g->player.grounded &&
-           fabsf(g->player.y + 22 - floor) < .1f,
+           fabsf(g->player.y + PLAYER_HEIGHT - floor) < .1f,
            "Plataforma inacessivel pelo salto esperado", g);
 }
 
@@ -96,9 +96,9 @@ static void check_boost(void)
 static void check_gate(Game game)
 {
     const Gate *gate = &gates[1];
-    const unsigned cycle = 264;
-    const unsigned warn = (cycle + 108 - gate->phase % cycle) % cycle;
-    const unsigned live = (cycle + 150 - gate->phase % cycle) % cycle;
+    const unsigned cycle = GATE_CYCLE;
+    const unsigned warn = (cycle + GATE_WARNING_AT - gate->phase % cycle) % cycle;
+    const unsigned live = (cycle + GATE_LIVE_AT - gate->phase % cycle) % cycle;
     expect(gate_state(gate, (warn + cycle - 1) % cycle) == GATE_IDLE &&
            gate_state(gate, warn) == GATE_WARNING &&
            gate_state(gate, (live + cycle - 1) % cycle) == GATE_WARNING &&
@@ -114,16 +114,44 @@ static void check_gate(Game game)
 
     game.tick = (live + cycle - 1) % cycle;
     game_step(&game, (Input){0});
-    expect(game.falls == falls + 1 && game.checkpoint == 2 &&
-           fabsf(game.player.x - 1087) < .1f &&
+    const Rect last = beacons[BEACON_COUNT - 1];
+    expect(game.falls == falls + 1 && game.checkpoint == BEACON_COUNT &&
+           fabsf(game.player.x - last.x) < .1f &&
+           game.previous_x == game.player.x && game.previous_camera == game.camera &&
            game_cell_count(&game) == CELL_COUNT &&
            game.notice == NOTICE_FALL && game.notice_seconds > 0,
            "Descarga ativa nao retornou ao farol mais recente", &game);
 }
 
+static void check_restart(void)
+{
+    Game game;
+    game_start(&game);
+    game.best_ticks = 77;
+    walk(&game, 116);
+    for (unsigned i = 0; i < RESTART_HOLD_STEPS / 4; ++i)
+        game_step(&game, (Input){.restart_held = true});
+    game_step(&game, (Input){0});
+    expect(game.player.x > 100 && game.restart_steps == 0,
+           "Toque curto em R reiniciou a fase", &game);
+
+    for (unsigned i = 0; i + 1 < RESTART_HOLD_STEPS; ++i)
+        game_step(&game, (Input){.restart_held = true});
+    expect(game.player.x > 100, "R reiniciou antes do tempo de espera", &game);
+    game_step(&game, (Input){.restart_held = true});
+    expect(game.tick == 0 && game.player.x < 100 && game.best_ticks == 77,
+           "Segurar R nao reiniciou a fase ou perdeu o recorde", &game);
+
+    for (unsigned i = 0; i < 2 * RESTART_HOLD_STEPS; ++i)
+        game_step(&game, (Input){.restart_held = true});
+    expect(game.tick == 2 * RESTART_HOLD_STEPS,
+           "Manter R pressionado reiniciou a fase de novo", &game);
+}
+
 int main(void)
 {
     check_boost();
+    check_restart();
     Game game;
     game_start(&game);
 
@@ -146,31 +174,44 @@ int main(void)
     land(&game, 590, 188);
     land(&game, 674, 228);
     land(&game, 721, 181);
-    land(&game, 791, 144);
+
+    Game practice = game;
+    navigate(&practice, 942, true, NO_BOOST);
+    expect(practice.falls == 0 && practice.player.grounded &&
+           fabsf(practice.player.y + PLAYER_HEIGHT - 228) < .1f &&
+           game_cell_count(&practice) == 2,
+           "Salto simples alcancou a plataforma de treino ou causou retorno", &practice);
+    navigate(&game, 942, true, PRACTICE_BOOST);
+    expect_landing(&game, 942, 150);
     expect(game_cell_count(&game) == 3, "Terceira celula nao foi coletada", &game);
-    land(&game, 864, 181);
+
+    walk(&game, 1060);
+    expect(game.checkpoint == 2 && game.falls == 0, "Farol antes do vao nao foi ativado", &game);
 
     Game no_boost = game;
-    navigate(&no_boost, 1090, true, NO_BOOST);
-    expect(no_boost.falls > 0 && no_boost.checkpoint == 1,
-           "Salto simples atravessou o vao reservado ao impulso", &no_boost);
+    for (unsigned step = 0; no_boost.falls == 0 && step < 600; ++step)
+        game_step(&no_boost, (Input){.right = true, .jump_pressed = step == 0,
+                                     .jump_held = true});
+    expect(no_boost.falls == 1 && no_boost.checkpoint == 2 &&
+           fabsf(no_boost.player.x - beacons[1].x) < .1f,
+           "Salto simples atravessou o vao ou o retorno nao foi ao farol anterior", &no_boost);
 
-    navigate(&game, 1090, true, CROSSING_BOOST);
-    expect_landing(&game, 1090, 228);
-    expect(game.checkpoint == 2 && game.falls == 0,
-           "Travessia com impulso nao ativou o segundo farol", &game);
+    navigate(&game, 1298, true, CROSSING_BOOST);
+    expect_landing(&game, 1298, 228);
+    expect(game.checkpoint == 3 && game.falls == 0,
+           "Travessia com impulso nao ativou o ultimo farol", &game);
     check_gate(game);
 
     Game returning = game;
-    walk(&returning, 1056);
-    navigate(&returning, 865, true, CROSSING_BOOST);
-    expect_landing(&returning, 865, 181);
-    expect(returning.falls == 0 && returning.checkpoint == 2,
+    walk(&returning, 1264);
+    navigate(&returning, 1060, true, CROSSING_BOOST);
+    expect_landing(&returning, 1060, 228);
+    expect(returning.falls == 0 && returning.checkpoint == 3,
            "Travessia de volta com impulso falhou", &returning);
 
-    walk(&game, 1123);
-    land(&game, 1188, 228);
-    walk(&game, 1195);
+    walk(&game, 1331);
+    land(&game, 1396, 228);
+    walk(&game, 1403);
     expect(game_near_antenna(&game) && game.falls == 0, "Antena inacessivel", &game);
 
     Game missing = game;
@@ -186,19 +227,28 @@ int main(void)
     expect(paused.mode == PAUSED && paused.tick == game.tick &&
            paused.player.x == game.player.x, "Pausa nao congelou a fase", &paused);
 
+    Game slower = game;
+    slower.best_ticks = slower.tick;
+    game_step(&slower, (Input){.use_pressed = true});
+    expect(slower.mode == COMPLETE && !slower.new_record && slower.best_ticks == game.tick,
+           "Tempo pior substituiu o recorde", &slower);
+
     game_step(&game, (Input){.use_pressed = true});
-    expect(game.mode == COMPLETE, "Antena nao concluiu a fase", &game);
+    expect(game.mode == COMPLETE && game.new_record && game.best_ticks == game.tick,
+           "Antena nao concluiu a fase ou nao registrou o recorde", &game);
     static uint32_t pixels[VIEW_WIDTH * VIEW_HEIGHT];
-    draw_game(pixels, &game);
+    draw_game(pixels, &game, 1);
     unsigned varied_pixels = 0;
     for (unsigned i = 1; i < VIEW_WIDTH * VIEW_HEIGHT; ++i)
         varied_pixels += pixels[i] != pixels[0];
     expect(varied_pixels > VIEW_WIDTH * VIEW_HEIGHT / 2, "Quadro final vazio", &game);
 
-    game_start(&game);
+    const unsigned record = game.best_ticks;
+    game_restart(&game);
     expect(game.mode == PLAYING && !game.checkpoint && game.falls == 0 &&
-           game.player.boost_available && game_cell_count(&game) == 0,
-           "Reinicio nao restaurou o estado inicial", &game);
-    puts("TATE: percurso completo, impulso, dois farois, descargas e antena verificados.");
+           game.player.boost_available && game_cell_count(&game) == 0 &&
+           game.best_ticks == record && !game.new_record,
+           "Reinicio nao restaurou o estado inicial ou perdeu o recorde", &game);
+    puts("TATE: percurso, treino de impulso, tres farois, descargas, reinicio, recorde e antena verificados.");
     return EXIT_SUCCESS;
 }
