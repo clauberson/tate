@@ -7,10 +7,8 @@
 enum {
     VIEW_WIDTH = 480,
     VIEW_HEIGHT = 270,
-    WORLD_WIDTH = 1472,
     LIQUID_Y = 247,
-    BEACON_COUNT = 3,
-    CELL_COUNT = 3,
+    LEVEL_COUNT = 3,
     STEPS_PER_SECOND = 120,
     PLAYER_WIDTH = 14,
     PLAYER_HEIGHT = 22,
@@ -33,6 +31,21 @@ typedef struct {
 } Gate;
 
 typedef struct {
+    const char *name;
+    int width;
+    float spawn_x, spawn_floor;
+    const Rect *platforms;
+    unsigned platform_count;
+    const Rect *cells;
+    unsigned cell_count;
+    const Gate *gates;
+    unsigned gate_count;
+    const Rect *beacons;
+    unsigned beacon_count;
+    Rect antenna;
+} Level;
+
+typedef struct {
     float x, y, vx, vy;
     float jump_buffer, coyote, boost_seconds;
     int facing;
@@ -43,7 +56,7 @@ typedef struct {
     bool left, right, jump_pressed, jump_held, boost_pressed, use_pressed, restart_held;
 } Input;
 
-typedef enum { TITLE, PLAYING, PAUSED, COMPLETE } Mode;
+typedef enum { TITLE, PLAYING, PAUSED, LEVEL_CLEARED, COMPLETE } Mode;
 typedef enum { GATE_IDLE, GATE_WARNING, GATE_LIVE } GateState;
 typedef enum { NOTICE_NONE, NOTICE_CELL, NOTICE_CHECKPOINT, NOTICE_FALL, NOTICE_ANTENNA } Notice;
 
@@ -51,7 +64,8 @@ typedef struct {
     Player player;
     Mode mode;
     unsigned cells;
-    unsigned tick;
+    unsigned level_index;
+    unsigned tick, level_tick;
     unsigned falls;
     unsigned checkpoint;
     Notice notice;
@@ -65,16 +79,13 @@ typedef struct {
     bool new_record;
 } Game;
 
-extern const Rect platforms[];
-extern const unsigned platform_count;
-extern const Rect cells[CELL_COUNT];
-extern const Gate gates[];
-extern const unsigned gate_count;
-extern const Rect antenna;
-extern const Rect beacons[BEACON_COUNT];
+extern const Level levels[LEVEL_COUNT];
 
+const Level *game_level(const Game *game);
 void game_start(Game *game);
+void game_new_run(Game *game);
 void game_restart(Game *game);
+void game_advance(Game *game);
 void game_step(Game *game, Input input);
 unsigned game_cell_count(const Game *game);
 bool game_near_antenna(const Game *game);

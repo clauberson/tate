@@ -8,36 +8,13 @@ enum {
     GRAVITY = 1050,
     RUN_SPEED = 178,
     BOOST_SPEED = 510,
-    GROUND_ACCELERATION = 1900,
-    START_X = 38,
-    START_FLOOR = 228
+    GROUND_ACCELERATION = 1900
 };
 
-/* Ground C holds a safe practice jump: from the ledge at 693 only a boost
-   reaches the ledge at 917, and a miss lands on solid floor. */
-const Rect platforms[] = {
-    {0, 228, 213, 48}, {274, 228, 284, 48}, {626, 228, 459, 48},
-    {1270, 228, 202, 48},
-    {139, 185, 68, 10}, {230, 161, 45, 10}, {293, 183, 72, 10},
-    {401, 192, 53, 10}, {474, 153, 64, 10}, {573, 188, 57, 10},
-    {693, 181, 49, 10}, {917, 150, 50, 10}
-};
-const unsigned platform_count = sizeof platforms / sizeof *platforms;
-
-const Rect cells[CELL_COUNT] = {
-    {245, 137, 14, 18}, {502, 129, 14, 18}, {935, 126, 14, 18}
-};
-
-const Gate gates[] = {
-    {{653, 201, 14, 27}, 60},
-    {{1354, 201, 14, 27}, 168}
-};
-const unsigned gate_count = sizeof gates / sizeof *gates;
-
-const Rect beacons[BEACON_COUNT] = {
-    {378, 199, 17, 29}, {1020, 199, 17, 29}, {1295, 199, 17, 29}
-};
-const Rect antenna = {1406, 182, 36, 46};
+const Level *game_level(const Game *g)
+{
+    return &levels[g->level_index];
+}
 
 static Rect body(const Player *p)
 {
@@ -50,31 +27,61 @@ static bool overlap(Rect a, Rect b)
            a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
+static float camera_at(const Level *level, float x)
+{
+    const float limit = fmaxf(0, level->width - VIEW_WIDTH);
+    return fminf(fmaxf(0, x - VIEW_WIDTH * .42f), limit);
+}
+
 static void respawn(Game *g)
 {
-    const Rect *beacon = g->checkpoint ? &beacons[g->checkpoint - 1] : NULL;
-    const float x = beacon ? beacon->x : START_X;
-    const float ground = beacon ? beacon->y + beacon->h : START_FLOOR;
+    const Level *level = game_level(g);
+    const Rect *beacon = g->checkpoint ? &level->beacons[g->checkpoint - 1] : NULL;
+    const float x = beacon ? beacon->x : level->spawn_x;
+    const float ground = beacon ? beacon->y + beacon->h : level->spawn_floor;
     g->player = (Player){.x = x, .y = ground - PLAYER_HEIGHT, .facing = 1,
                          .grounded = true, .boost_available = true};
-    g->camera = fminf(fmaxf(x - VIEW_WIDTH * .42f, 0), WORLD_WIDTH - VIEW_WIDTH);
+    g->camera = camera_at(level, x);
     /* A respawn is a cut, not a movement: never interpolate across it. */
     g->previous_x = g->player.x;
     g->previous_y = g->player.y;
     g->previous_camera = g->camera;
 }
 
-void game_start(Game *g)
+void game_restart(Game *g)
 {
-    *g = (Game){.mode = PLAYING};
+    g->mode = PLAYING;
+    g->cells = 0;
+    g->level_tick = 0;
+    g->checkpoint = 0;
+    g->notice = NOTICE_NONE;
+    g->notice_seconds = 0;
+    g->restart_steps = 0;
+    g->restart_ready = false;
+    g->new_record = false;
     respawn(g);
 }
 
-void game_restart(Game *g)
+void game_start(Game *g)
+{
+    *g = (Game){0};
+    game_restart(g);
+}
+
+void game_new_run(Game *g)
 {
     const unsigned best = g->best_ticks;
     game_start(g);
     g->best_ticks = best;
+}
+
+void game_advance(Game *g)
+{
+    if (g->mode != LEVEL_CLEARED || g->level_index + 1 >= LEVEL_COUNT)
+        return;
+
+    ++g->level_index;
+    game_restart(g);
 }
 
 static void notify(Game *g, Notice notice, float seconds)
@@ -90,25 +97,25 @@ static void fall(Game *g)
     notify(g, NOTICE_FALL, 1.2f);
 }
 
-static void move(Player *p)
+static void move(Player *p, const Level *level)
 {
     const float dx = p->vx * STEP_SECONDS;
     p->x += dx;
-    for (unsigned i = 0; i < platform_count; ++i) {
-        const Rect solid = platforms[i];
+    for (unsigned i = 0; i < level->platform_count; ++i) {
+        const Rect solid = level->platforms[i];
         if (!overlap(body(p), solid))
             continue;
         p->x = dx > 0 ? solid.x - PLAYER_WIDTH : solid.x + solid.w;
         p->vx = 0;
         p->boost_seconds = 0;
     }
-    p->x = fminf(fmaxf(p->x, 0), WORLD_WIDTH - PLAYER_WIDTH);
+    p->x = fminf(fmaxf(p->x, 0), level->width - PLAYER_WIDTH);
 
     const float dy = p->vy * STEP_SECONDS;
     p->y += dy;
     p->grounded = false;
-    for (unsigned i = 0; i < platform_count; ++i) {
-        const Rect solid = platforms[i];
+    for (unsigned i = 0; i < level->platform_count; ++i) {
+        const Rect solid = level->platforms[i];
         if (!overlap(body(p), solid))
             continue;
         p->grounded = dy > 0;
@@ -119,8 +126,9 @@ static void move(Player *p)
 
 unsigned game_cell_count(const Game *g)
 {
+    const Level *level = game_level(g);
     unsigned count = 0;
-    for (unsigned i = 0; i < CELL_COUNT; ++i)
+    for (unsigned i = 0; i < level->cell_count; ++i)
         count += (g->cells >> i) & 1u;
     return count;
 }
@@ -135,7 +143,7 @@ GateState gate_state(const Gate *gate, unsigned tick)
 
 bool game_near_antenna(const Game *g)
 {
-    Rect reach = antenna;
+    Rect reach = game_level(g)->antenna;
     reach.x -= 15;
     reach.w += 30;
     return overlap(body(&g->player), reach);
@@ -146,6 +154,7 @@ void game_step(Game *g, Input input)
     if (g->mode != PLAYING)
         return;
 
+    ++g->tick;
     /* R must be held, and released after a restart before it counts again. */
     if (!input.restart_held)
         g->restart_ready = true;
@@ -155,11 +164,12 @@ void game_step(Game *g, Input input)
         return;
     }
 
+    const Level *level = game_level(g);
     Player *p = &g->player;
     g->previous_x = p->x;
     g->previous_y = p->y;
     g->previous_camera = g->camera;
-    ++g->tick;
+    ++g->level_tick;
     g->notice_seconds = fmaxf(0, g->notice_seconds - STEP_SECONDS);
     if (g->notice_seconds == 0)
         g->notice = NOTICE_NONE;
@@ -193,7 +203,7 @@ void game_step(Game *g, Input input)
             p->vy = -235;
         p->vy = fminf(p->vy + GRAVITY * STEP_SECONDS, 510);
     }
-    move(p);
+    move(p, level);
     if (p->boost_seconds > 0) {
         p->boost_seconds = fmaxf(0, p->boost_seconds - STEP_SECONDS);
         if (p->boost_seconds == 0)
@@ -206,42 +216,43 @@ void game_step(Game *g, Input input)
         fall(g);
         return;
     }
-    for (unsigned i = 0; i < gate_count; ++i) {
-        if (gate_state(&gates[i], g->tick) == GATE_LIVE &&
-            overlap(body(p), gates[i].bounds)) {
+    for (unsigned i = 0; i < level->gate_count; ++i) {
+        if (gate_state(&level->gates[i], g->level_tick) == GATE_LIVE &&
+            overlap(body(p), level->gates[i].bounds)) {
             fall(g);
             return;
         }
     }
 
-    for (unsigned i = g->checkpoint; i < BEACON_COUNT; ++i) {
-        const Rect beacon = beacons[i];
+    for (unsigned i = g->checkpoint; i < level->beacon_count; ++i) {
+        const Rect beacon = level->beacons[i];
         if (p->x < beacon.x + beacon.w && p->x + PLAYER_WIDTH > beacon.x) {
             g->checkpoint = i + 1;
             notify(g, NOTICE_CHECKPOINT, 1.5f);
         }
     }
-    for (unsigned i = 0; i < CELL_COUNT; ++i) {
+    for (unsigned i = 0; i < level->cell_count; ++i) {
         const unsigned bit = 1u << i;
-        if (!(g->cells & bit) && overlap(body(p), cells[i])) {
+        if (!(g->cells & bit) && overlap(body(p), level->cells[i])) {
             g->cells |= bit;
             notify(g, NOTICE_CELL, 1.15f);
         }
     }
 
     if (input.use_pressed && game_near_antenna(g)) {
-        if (game_cell_count(g) == CELL_COUNT) {
+        if (game_cell_count(g) < level->cell_count) {
+            notify(g, NOTICE_ANTENNA, 2.4f);
+        } else if (g->level_index + 1 < LEVEL_COUNT) {
+            g->mode = LEVEL_CLEARED;
+        } else {
             g->mode = COMPLETE;
             g->new_record = !g->best_ticks || g->tick < g->best_ticks;
             if (g->new_record)
                 g->best_ticks = g->tick;
-        } else {
-            notify(g, NOTICE_ANTENNA, 2.4f);
         }
     }
 
     const float look_ahead = p->vx * .22f;
-    const float target = fminf(fmaxf(p->x + look_ahead - VIEW_WIDTH * .42f, 0),
-                               WORLD_WIDTH - VIEW_WIDTH);
+    const float target = camera_at(level, p->x + look_ahead);
     g->camera += (target - g->camera) * (.085f);
 }

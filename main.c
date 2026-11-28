@@ -324,7 +324,7 @@ static Input input_step(Keyboard *keyboard)
 }
 
 /* While playing, R only restarts when held (see game_step), so a slip from E
-   does not throw the run away. In the menus it acts at once. */
+   does not throw the current level away. In the menus it acts at once. */
 static void press(Game *game, Keyboard *keyboard, KeySym key)
 {
     const bool enter = key == XK_Return || key == XK_KP_Enter;
@@ -337,11 +337,17 @@ static void press(Game *game, Keyboard *keyboard, KeySym key)
         keyboard->jump_pressed |= is_jump(key);
         keyboard->boost_pressed |= is_boost(key);
         keyboard->use_pressed |= key == XK_e;
-    } else if (key == XK_r || (enter && game->mode != PAUSED)) {
+    } else if (key == XK_r && (game->mode == PAUSED || game->mode == LEVEL_CLEARED)) {
         game_restart(game);
         clear_actions(keyboard);
     } else if (game->mode == PAUSED && (key == XK_p || enter)) {
         game->mode = PLAYING;
+    } else if (game->mode == LEVEL_CLEARED && enter) {
+        game_advance(game);
+        clear_actions(keyboard);
+    } else if ((game->mode == TITLE || game->mode == COMPLETE) && (enter || key == XK_r)) {
+        game_new_run(game);
+        clear_actions(keyboard);
     }
 }
 
@@ -430,7 +436,7 @@ static bool handle_events(Video *video, Game *game, Keyboard *keyboard, bool *di
     return true;
 }
 
-/* The best time lives in $XDG_DATA_HOME/tate/recorde (by default under
+/* The best time lives in $XDG_DATA_HOME/tate/recorde-campanha (by default under
    ~/.local/share), as milliseconds on a single line. */
 static bool record_path(char *path, size_t size, bool create)
 {
@@ -438,9 +444,9 @@ static bool record_path(char *path, size_t size, bool create)
     const char *home = getenv("HOME");
     int length = -1;
     if (data && data[0] == '/')
-        length = snprintf(path, size, "%s/tate/recorde", data);
+        length = snprintf(path, size, "%s/tate/recorde-campanha", data);
     else if (home && home[0] == '/')
-        length = snprintf(path, size, "%s/.local/share/tate/recorde", home);
+        length = snprintf(path, size, "%s/.local/share/tate/recorde-campanha", home);
     if (length < 0 || (size_t)length >= size)
         return false;
     for (char *slash = strchr(path + 1, '/'); create && slash; slash = strchr(slash + 1, '/')) {

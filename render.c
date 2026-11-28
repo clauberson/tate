@@ -243,7 +243,57 @@ static void sky(Canvas c, unsigned tick)
     }
 }
 
-static void deck(Canvas c, Rect bounds)
+static void interior(Canvas c, unsigned stage, unsigned tick)
+{
+    const bool workshop = stage == 0;
+    const uint32_t ceiling = workshop ? 0x131322 : 0x101725;
+    const uint32_t wall = workshop ? 0x372e36 : 0x25404e;
+    const uint32_t ribs = workshop ? 0x59434b : 0x365e6d;
+    const uint32_t lamp = workshop ? 0x94614b : 0x4b828a;
+
+    for (int y = 0; y < VIEW_HEIGHT; ++y)
+        fill(c, 0, y, VIEW_WIDTH, 1, blend(ceiling, wall, (unsigned)y * 255u / VIEW_HEIGHT));
+
+    const int shift = c.scroll / 3 % 142;
+    for (int x = -shift - 142; x < VIEW_WIDTH; x += 142) {
+        fill(c, x, 42, 5, 176, ceiling);
+        fill(c, x + 5, 42, 1, 176, ribs);
+        fill(c, x + 28, 54, 82, 4, ribs);
+        fill(c, x + 37, 58, 64, 2, lamp);
+        if (workshop) {
+            fill(c, x + 22, 118, 99, 64, ceiling);
+            fill(c, x + 23, 119, 97, 1, ribs);
+            for (int shelf = 141; shelf < 177; shelf += 17) {
+                fill(c, x + 30, shelf, 82, 2, ribs);
+                fill(c, x + 42, shelf - 6, 17, 6, wall);
+                fill(c, x + 75, shelf - 4, 13, 4, wall);
+            }
+        } else {
+            for (int tank = x + 22; tank < x + 102; tank += 53) {
+                fill(c, tank + 8, 86, 26, 14, ribs);
+                fill(c, tank, 99, 42, 103, ceiling);
+                fill(c, tank + 2, 102, 38, 96, ribs);
+                fill(c, tank + 6, 105, 30, 89, wall);
+                const int surface = 130 + (int)((tick / 32u) % 5u);
+                fill(c, tank + 9, surface, 24, 190 - surface, 0x2f515f);
+                fill(c, tank + 9, surface, 24, 1, lamp);
+                fill(c, tank + 7, 201, 3, 13, ribs);
+                fill(c, tank + 32, 201, 3, 13, ribs);
+            }
+        }
+    }
+    fill(c, 0, 70, VIEW_WIDTH, 3, ceiling);
+    fill(c, 0, 73, VIEW_WIDTH, 1, ribs);
+    fill(c, 0, 218, VIEW_WIDTH, 2, ribs);
+}
+
+static uint32_t stage_color(unsigned stage)
+{
+    static const uint32_t colors[LEVEL_COUNT] = {AMBER, 0x8ad8ef, TEAL};
+    return colors[stage];
+}
+
+static void deck(Canvas c, Rect bounds, uint32_t edge)
 {
     const int x = (int)bounds.x - c.scroll;
     const int y = (int)bounds.y;
@@ -253,7 +303,7 @@ static void deck(Canvas c, Rect bounds)
         return;
 
     fill(c, x, y + 2, w, h - 2, 0x142238);
-    fill(c, x, y, w, 2, 0x73bbb7);
+    fill(c, x, y, w, 2, edge);
     fill(c, x, y + 2, w, 3, STEEL);
     for (int panel = 3; panel + 4 < w; panel += 12)
         fill(c, x + panel, y + 5, 4, 2, OUTLINE);
@@ -343,46 +393,53 @@ static void draw_beacon(Canvas c, Rect bounds, bool active, unsigned tick)
     label(c, x - 14, y - 33, 1, active ? TEAL : MUTED, "FAROL");
 }
 
-static void draw_antenna(Canvas c, const Game *g)
+static void draw_antenna(Canvas c, const Game *g, const Level *level)
 {
-    const int ax = (int)antenna.x - c.scroll;
-    const bool powered = game_cell_count(g) == CELL_COUNT;
+    const Rect antenna = level->antenna;
+    const int x = (int)antenna.x - c.scroll;
+    const int width = (int)antenna.w;
+    const int bottom = (int)(antenna.y + antenna.h);
+    const int panel_top = bottom - 29;
+    const bool powered = game_cell_count(g) == level->cell_count;
     const uint32_t light = powered ? TEAL : MUTED;
-    fill(c, ax + 15, 154, 6, 74, STEEL);
-    fill(c, ax + 17, 156, 2, 67, OUTLINE);
-    line(c, ax + 18, 169, ax + 41, 153, light);
-    line(c, ax + 30, 147, ax + 49, 167, OUTLINE);
-    line(c, ax + 29, 147, ax + 49, 166, light);
-    disk(c, ax + 42, 152, 5, OUTLINE);
-    disk(c, ax + 42, 152, 3, powered ? TEAL : AMBER);
-    if (g->mode == COMPLETE) {
+    fill(c, x + 15, bottom - 74, 6, 74, STEEL);
+    fill(c, x + 17, bottom - 72, 2, 67, OUTLINE);
+    line(c, x + 18, bottom - 59, x + 41, bottom - 75, light);
+    line(c, x + 30, bottom - 81, x + 49, bottom - 61, OUTLINE);
+    line(c, x + 29, bottom - 81, x + 49, bottom - 62, light);
+    disk(c, x + 42, bottom - 76, 5, OUTLINE);
+    disk(c, x + 42, bottom - 76, 3, powered ? TEAL : AMBER);
+    if (g->mode == LEVEL_CLEARED || g->mode == COMPLETE) {
         for (int r = 10; r < 32; r += 8) {
-            line(c, ax + 45, 149 - r, ax + 45 + r / 2, 149 - r / 2, TEAL);
-            line(c, ax + 45 + r / 2, 149 - r / 2, ax + 45 + r, 149, TEAL);
+            const int source = bottom - 79;
+            line(c, x + 45, source - r, x + 45 + r / 2, source - r / 2, TEAL);
+            line(c, x + 45 + r / 2, source - r / 2, x + 45 + r, source, TEAL);
         }
     }
-    label(c, ax, 131, 1, light, "ANTENA");
-    fill(c, ax, 199, 36, 29, 0x243950);
-    fill(c, ax, 199, 36, 2, OUTLINE);
-    fill(c, ax + 5, 204, 26, 14, BLACK);
-    for (unsigned i = 0; i < CELL_COUNT; ++i)
-        fill(c, ax + 8 + (int)i * 7, 208, 5, 5, g->cells & (1u << i) ? TEAL : OUTLINE);
+    label(c, x, bottom - 97, 1, light, "ANTENA");
+    fill(c, x, panel_top, width, 29, 0x243950);
+    fill(c, x, panel_top, width, 2, OUTLINE);
+    fill(c, x + 5, panel_top + 5, width - 10, 14, BLACK);
+    const int lamps = x + (width - (int)level->cell_count * 7 + 2) / 2;
+    for (unsigned i = 0; i < level->cell_count; ++i)
+        fill(c, lamps + (int)i * 7, panel_top + 9, 5, 5, g->cells & (1u << i) ? TEAL : OUTLINE);
 }
 
-static void station(Canvas c, const Game *g)
+static void station(Canvas c, const Game *g, const Level *level, uint32_t accent)
 {
-    energy_gap(c, g->tick);
-    for (unsigned i = 0; i < platform_count; ++i)
-        deck(c, platforms[i]);
-    for (unsigned i = 0; i < gate_count; ++i)
-        draw_gate(c, &gates[i], g->tick);
-    for (unsigned i = 0; i < BEACON_COUNT; ++i)
-        draw_beacon(c, beacons[i], g->checkpoint == i + 1, g->tick);
-    draw_antenna(c, g);
+    energy_gap(c, g->level_tick);
+    const uint32_t edge = blend(STEEL, accent, 168);
+    for (unsigned i = 0; i < level->platform_count; ++i)
+        deck(c, level->platforms[i], edge);
+    for (unsigned i = 0; i < level->gate_count; ++i)
+        draw_gate(c, &level->gates[i], g->level_tick);
+    for (unsigned i = 0; i < level->beacon_count; ++i)
+        draw_beacon(c, level->beacons[i], g->checkpoint == i + 1, g->level_tick);
+    draw_antenna(c, g, level);
 
-    for (unsigned i = 0; i < CELL_COUNT; ++i)
+    for (unsigned i = 0; i < level->cell_count; ++i)
         if (!(g->cells & (1u << i)))
-            spark_cell(c, cells[i], g->tick + i * 37);
+            spark_cell(c, level->cells[i], g->level_tick + i * 37);
 }
 
 static void astronaut(Canvas c, const Game *g, int world_x, int y)
@@ -420,19 +477,23 @@ static void astronaut(Canvas c, const Game *g, int world_x, int y)
 
 enum { ROUTE_LEFT = 215, ROUTE_RIGHT = 461, ROUTE_Y = 22 };
 
-static int route_x(float world_x)
+static int route_x(const Level *level, float world_x)
 {
-    return ROUTE_LEFT + (int)(world_x * (ROUTE_RIGHT - ROUTE_LEFT) / WORLD_WIDTH);
+    return ROUTE_LEFT + (int)(world_x * (ROUTE_RIGHT - ROUTE_LEFT) / (float)level->width);
 }
 
-static void route(Canvas c, const Game *g)
+static void route(Canvas c, const Game *g, const Level *level, uint32_t accent)
 {
-    label(c, ROUTE_LEFT, 7, 1, MUTED, "ROTA");
+    char stage[64];
+    snprintf(stage, sizeof stage, "%u/%u %s", g->level_index + 1, (unsigned)LEVEL_COUNT,
+             level->name);
+    label(c, ROUTE_LEFT, 7, 1, accent, stage);
     line(c, ROUTE_LEFT, ROUTE_Y, ROUTE_RIGHT, ROUTE_Y, STEEL);
-    const int player_x = route_x(g->player.x + 7);
+    const int player_x = route_x(level, g->player.x + PLAYER_WIDTH * .5f);
     line(c, ROUTE_LEFT, ROUTE_Y, player_x, ROUTE_Y, 0x557584);
-    for (unsigned i = 0; i < CELL_COUNT; ++i) {
-        const int x = route_x(cells[i].x + cells[i].w * .5f);
+    for (unsigned i = 0; i < level->cell_count; ++i) {
+        const Rect cell = level->cells[i];
+        const int x = route_x(level, cell.x + cell.w * .5f);
         const uint32_t color = g->cells & (1u << i) ? TEAL : AMBER;
         line(c, x - 2, ROUTE_Y, x, ROUTE_Y - 2, color);
         line(c, x, ROUTE_Y - 2, x + 2, ROUTE_Y, color);
@@ -441,11 +502,12 @@ static void route(Canvas c, const Game *g)
         if (g->cells & (1u << i))
             pixel(c, x, ROUTE_Y, color);
     }
-    for (unsigned i = 0; i < BEACON_COUNT; ++i) {
-        const int x = route_x(beacons[i].x + beacons[i].w * .5f);
+    for (unsigned i = 0; i < level->beacon_count; ++i) {
+        const Rect beacon = level->beacons[i];
+        const int x = route_x(level, beacon.x + beacon.w * .5f);
         fill(c, x - 1, ROUTE_Y - 3, 3, 7, g->checkpoint == i + 1 ? TEAL : MUTED);
     }
-    const int goal = route_x(antenna.x + antenna.w * .5f);
+    const int goal = route_x(level, level->antenna.x + level->antenna.w * .5f);
     line(c, goal - 3, ROUTE_Y + 2, goal, ROUTE_Y - 2, WHITE);
     line(c, goal, ROUTE_Y - 2, goal + 3, ROUTE_Y + 2, WHITE);
     fill(c, player_x - 2, ROUTE_Y + 4, 5, 2, WHITE);
@@ -461,7 +523,7 @@ static void format_time(char *text, size_t size, const char *prefix, unsigned ti
              tenths % 10u);
 }
 
-static const char *play_hint(const Game *g, uint32_t *color)
+static const char *play_hint(const Game *g, const Level *level, uint32_t *color)
 {
     if (g->restart_steps > 0) {
         *color = AMBER;
@@ -480,47 +542,57 @@ static const char *play_hint(const Game *g, uint32_t *color)
             return g->checkpoint ? "RETORNO AO FAROL" : "RETORNO À ENTRADA";
         case NOTICE_ANTENNA:
             *color = AMBER;
-            return "A ANTENA PRECISA DAS 3 CÉLULAS";
+            return "A ANTENA PRECISA DE TODAS AS CÉLULAS";
         case NOTICE_NONE:
             break;
         }
     }
+    const bool powered = game_cell_count(g) == level->cell_count;
     if (game_near_antenna(g)) {
-        *color = TEAL;
-        return "E / ATIVAR ANTENA";
+        *color = powered ? TEAL : AMBER;
+        return powered ? "E / ATIVAR ANTENA" : "FALTAM CÉLULAS PARA ATIVAR";
     }
-    if (g->player.x < JUMP_HINT_END && !(g->cells & 1u))
+    if (g->level_index == 0 && g->player.x < level->spawn_x + JUMP_HINT_END && !(g->cells & 1u))
         return "SEGURE ESPAÇO PARA SALTAR MAIS ALTO";
-    if (g->player.x > BOOST_HINT_START && g->player.x < BOOST_HINT_END)
-        return "PULE E APERTE SHIFT OU X PARA IMPULSIONAR";
-    return game_cell_count(g) == CELL_COUNT ? "SIGA ATÉ A ANTENA" : "RECUPERE AS CÉLULAS";
+    if (g->level_index == LEVEL_COUNT - 1 && g->player.x > BOOST_HINT_START &&
+        g->player.x < BOOST_HINT_END)
+        return "PULE E USE SHIFT OU X NO AR";
+    if (g->level_index == 1) {
+        for (unsigned i = 0; i < level->gate_count; ++i) {
+            if (fabsf(g->player.x - level->gates[i].bounds.x) < 90.0f)
+                return "AMARELO AVISA. PULE OU ESPERE.";
+        }
+    }
+    return powered ? "SIGA ATÉ A ANTENA" : "RECUPERE AS CÉLULAS";
 }
 
-static void interface(Canvas c, const Game *g)
+static void interface(Canvas c, const Game *g, const Level *level, uint32_t accent)
 {
     if (g->mode == TITLE)
         return;
     fill(c, 0, 0, VIEW_WIDTH, 33, BLACK);
     fill(c, 0, 32, VIEW_WIDTH, 1, OUTLINE);
-    label(c, 12, 9, 2, TEAL, "TATE");
+    label(c, 12, 9, 2, accent, "TATE");
 
     char count[24];
-    snprintf(count, sizeof count, "CÉLULAS %u/%u", game_cell_count(g), (unsigned)CELL_COUNT);
+    snprintf(count, sizeof count, "CÉLULAS %u/%u", game_cell_count(g), level->cell_count);
     label(c, 71, 7, 1, WHITE, count);
     const bool boosting = g->player.boost_seconds > 0;
     const bool charged = g->player.boost_available;
-    const uint32_t boost_color = boosting ? AMBER : charged ? TEAL : MUTED;
-    fill(c, 71, 21, 4, 5, boosting || charged ? boost_color : STEEL);
-    label(c, 81, 20, 1, boost_color,
-          boosting ? "IMPULSO ATIVO" : charged ? "IMPULSO PRONTO" : "IMPULSO VAZIO");
+    if (g->level_index == LEVEL_COUNT - 1 || boosting || !charged) {
+        const uint32_t boost_color = boosting ? AMBER : charged ? TEAL : MUTED;
+        fill(c, 71, 21, 4, 5, boosting || charged ? boost_color : STEEL);
+        label(c, 81, 20, 1, boost_color,
+              boosting ? "IMPULSO ATIVO" : charged ? "IMPULSO PRONTO" : "IMPULSO VAZIO");
+    }
 
-    route(c, g);
+    route(c, g, level, accent);
     fill(c, 0, 254, VIEW_WIDTH, 16, BLACK);
     fill(c, 0, 254, VIEW_WIDTH, 1, OUTLINE);
     if (g->mode != PLAYING)
         return;
     uint32_t color = WHITE;
-    const char *message = play_hint(g, &color);
+    const char *message = play_hint(g, level, &color);
     label(c, 12, 258, 1, color, message);
     if (g->restart_steps > 0) {
         const int bar = 12 + label_width(message, 1) + 8;
@@ -541,8 +613,8 @@ static void title_scene(Canvas c, const Game *g)
     label(c, left + 2, 49, 6, 0x29546c, "TATE");
     label(c, left, 47, 6, WHITE, "TATE");
     label(c, left, 101, 2, TEAL, "ESTAÇÃO À DERIVA");
-    label(c, left, 130, 1, MUTED, "RECUPERE 3 CÉLULAS DE ENERGIA");
-    label(c, left, 143, 1, MUTED, "E REATIVE A ANTENA.");
+    label(c, left, 130, 1, MUTED, "ATRAVESSE TRÊS SETORES.");
+    label(c, left, 143, 1, MUTED, "RECUPERE AS CÉLULAS E O SINAL.");
     fill(c, left, 168, 106, 23, OUTLINE);
     fill(c, left + 1, 169, 104, 21, PANEL);
     label(c, left + 9, 176, 1, AMBER, "ENTER / INICIAR");
@@ -556,7 +628,7 @@ static void title_scene(Canvas c, const Game *g)
     centered(c, 258, 1, MUTED, "SETAS OU A/D / MOVER   ESPAÇO / PULAR");
 }
 
-static void overlay(Canvas c, const Game *g)
+static void overlay(Canvas c, const Game *g, const Level *level, uint32_t accent)
 {
     if (g->mode == PLAYING)
         return;
@@ -568,11 +640,15 @@ static void overlay(Canvas c, const Game *g)
     const int x = 80, y = 68, w = 320, h = 133;
     fill(c, x, y, w, h, OUTLINE);
     fill(c, x + 1, y + 1, w - 2, h - 2, PANEL);
-    fill(c, x, y, w, 2, TEAL);
+    fill(c, x, y, w, 2, accent);
     if (g->mode == PAUSED) {
         centered(c, 91, 3, WHITE, "PAUSA");
         centered(c, 143, 1, AMBER, "ENTER OU P / CONTINUAR");
         centered(c, 171, 1, MUTED, "R / REINICIAR   ESC / SAIR");
+    } else if (g->mode == LEVEL_CLEARED) {
+        centered(c, 91, 2, accent, "SETOR REATIVADO");
+        centered(c, 130, 1, WHITE, level->name);
+        centered(c, 171, 1, AMBER, "ENTER / PRÓXIMO SETOR");
     } else {
         centered(c, 86, 2, TEAL, "SINAL RESTABELECIDO");
         centered(c, 115, 1, WHITE, "A ESTAÇÃO VOLTOU A TRANSMITIR.");
@@ -600,9 +676,15 @@ void draw_game(uint32_t frame[VIEW_WIDTH * VIEW_HEIGHT], const Game *g, float al
     const float camera = g->previous_camera + (g->camera - g->previous_camera) * alpha;
     const int player_x = (int)lroundf(x);
     Canvas c = {frame, player_x - (int)lroundf(x - camera)};
-    sky(c, g->tick);
-    station(c, g);
+    const Level *level = game_level(g);
+    const bool exterior = g->mode == TITLE || g->level_index == LEVEL_COUNT - 1;
+    const uint32_t accent = exterior ? TEAL : stage_color(g->level_index);
+    if (exterior)
+        sky(c, g->level_tick);
+    else
+        interior(c, g->level_index, g->level_tick);
+    station(c, g, level, accent);
     astronaut(c, g, player_x, (int)lroundf(y));
-    interface(c, g);
-    overlay(c, g);
+    interface(c, g, level, accent);
+    overlay(c, g, level, accent);
 }

@@ -8,8 +8,9 @@ static void expect(bool condition, const char *message, const Game *g)
 {
     if (condition)
         return;
-    fprintf(stderr, "%s (x=%.1f, y=%.1f, cells=%u, falls=%u)\n",
-            message, g->player.x, g->player.y, game_cell_count(g), g->falls);
+    fprintf(stderr, "%s (fase=%u, x=%.1f, y=%.1f, celulas=%u, quedas=%u)\n",
+            message, g->level_index + 1, g->player.x, g->player.y,
+            game_cell_count(g), g->falls);
     exit(EXIT_FAILURE);
 }
 
@@ -95,7 +96,8 @@ static void check_boost(void)
 
 static void check_gate(Game game)
 {
-    const Gate *gate = &gates[1];
+    const Level *level = game_level(&game);
+    const Gate *gate = &level->gates[1];
     const unsigned cycle = GATE_CYCLE;
     const unsigned warn = (cycle + GATE_WARNING_AT - gate->phase % cycle) % cycle;
     const unsigned live = (cycle + GATE_LIVE_AT - gate->phase % cycle) % cycle;
@@ -107,18 +109,20 @@ static void check_gate(Game game)
 
     game.player.x = gate->bounds.x;
     game.player.vx = 0;
-    game.tick = (warn + cycle - 1) % cycle;
+    game.tick = (live + cycle - 1) % cycle;
+    game.level_tick = (warn + cycle - 1) % cycle;
     const unsigned falls = game.falls;
     game_step(&game, (Input){0});
     expect(game.falls == falls, "Descarga em aviso causou retorno", &game);
 
-    game.tick = (live + cycle - 1) % cycle;
+    game.tick = (warn + cycle - 1) % cycle;
+    game.level_tick = (live + cycle - 1) % cycle;
     game_step(&game, (Input){0});
-    const Rect last = beacons[BEACON_COUNT - 1];
-    expect(game.falls == falls + 1 && game.checkpoint == BEACON_COUNT &&
+    const Rect last = level->beacons[level->beacon_count - 1];
+    expect(game.falls == falls + 1 && game.checkpoint == level->beacon_count &&
            fabsf(game.player.x - last.x) < .1f &&
            game.previous_x == game.player.x && game.previous_camera == game.camera &&
-           game_cell_count(&game) == CELL_COUNT &&
+           game_cell_count(&game) == level->cell_count &&
            game.notice == NOTICE_FALL && game.notice_seconds > 0,
            "Descarga ativa nao retornou ao farol mais recente", &game);
 }
@@ -138,14 +142,124 @@ static void check_restart(void)
     for (unsigned i = 0; i + 1 < RESTART_HOLD_STEPS; ++i)
         game_step(&game, (Input){.restart_held = true});
     expect(game.player.x > 100, "R reiniciou antes do tempo de espera", &game);
+    const unsigned before_restart = game.tick;
     game_step(&game, (Input){.restart_held = true});
-    expect(game.tick == 0 && game.player.x < 100 && game.best_ticks == 77,
-           "Segurar R nao reiniciou a fase ou perdeu o recorde", &game);
+    expect(game.level_tick == 0 && game.tick == before_restart + 1 &&
+           game.player.x < 100 && game.best_ticks == 77,
+           "Segurar R nao reiniciou a fase ou perdeu tempo e recorde", &game);
 
+    const unsigned restarted_at = game.tick;
     for (unsigned i = 0; i < 2 * RESTART_HOLD_STEPS; ++i)
         game_step(&game, (Input){.restart_held = true});
-    expect(game.tick == 2 * RESTART_HOLD_STEPS,
+    expect(game.level_tick == 2 * RESTART_HOLD_STEPS &&
+           game.tick == restarted_at + game.level_tick,
            "Manter R pressionado reiniciou a fase de novo", &game);
+}
+
+static void expect_local_reset(const Game *g)
+{
+    const Level *level = game_level(g);
+    expect(g->mode == PLAYING && g->level_tick == 0 && g->cells == 0 &&
+           g->checkpoint == 0 && g->notice == NOTICE_NONE &&
+           g->notice_seconds == 0 && g->player.grounded && g->player.boost_available &&
+           fabsf(g->player.x - level->spawn_x) < .1f &&
+           fabsf(g->player.y + PLAYER_HEIGHT - level->spawn_floor) < .1f &&
+           g->previous_x == g->player.x && g->previous_y == g->player.y &&
+           g->previous_camera == g->camera,
+           "Transicao nao limpou o estado local da fase", g);
+}
+
+static void advance_at_antenna(Game *g)
+{
+    const unsigned index = g->level_index;
+    const unsigned best = g->best_ticks;
+    const unsigned falls = g->falls;
+    expect(game_near_antenna(g) && game_cell_count(g) == game_level(g)->cell_count,
+           "Rota terminou longe da antena ou deixou celulas para tras", g);
+    game_advance(g);
+    expect(g->mode == PLAYING && g->level_index == index,
+           "Fase avancou antes de acionar a antena", g);
+
+    Game missing = *g;
+    missing.cells &= ~1u;
+    game_step(&missing, (Input){.use_pressed = true});
+    game_advance(&missing);
+    expect(missing.mode == PLAYING && missing.level_index == index &&
+           missing.notice == NOTICE_ANTENNA, "Fase avancou com celula faltando", &missing);
+
+    game_step(g, (Input){.use_pressed = true});
+    expect(g->mode == LEVEL_CLEARED && g->level_index == index &&
+           g->best_ticks == best && !g->new_record,
+           "Antena intermediaria mudou de fase ou gravou recorde antes da hora", g);
+    const unsigned completed_at = g->tick;
+    const unsigned local_end = g->level_tick;
+    game_step(g, (Input){.right = true, .use_pressed = true});
+    expect(g->tick == completed_at && g->level_tick == local_end,
+           "Tempo continuou passando na transicao", g);
+
+    game_advance(g);
+    expect(g->level_index == index + 1 && game_level(g) == &levels[index + 1] &&
+           g->tick == completed_at && g->falls == falls && g->best_ticks == best,
+           "Transicao perdeu estatisticas da sessao", g);
+    expect_local_reset(g);
+}
+
+static void check_first_level(Game *g)
+{
+    expect(g->level_index == 0 && game_level(g) == &levels[0],
+           "Sessao nao iniciou na primeira fase", g);
+    expect_local_reset(g);
+
+    walk(g, 84);
+    land(g, 145, 192);
+    land(g, 216, 169);
+    expect(game_cell_count(g) == 1, "Primeira celula da primeira fase nao foi coletada", g);
+    land(g, 285, 188);
+    land(g, 358, 194);
+    land(g, 435, 158);
+    expect(game_cell_count(g) == 2, "Segunda celula da primeira fase nao foi coletada", g);
+    Game far = *g;
+    game_step(&far, (Input){.use_pressed = true});
+    game_advance(&far);
+    expect(far.mode == PLAYING && far.level_index == 0 && !game_near_antenna(&far),
+           "Comando longe da antena avancou a fase", &far);
+
+    walk(g, 568);
+    advance_at_antenna(g);
+}
+
+static void check_second_level(Game *g)
+{
+    walk(g, 76);
+    land(g, 141, 178);
+    land(g, 231, 153);
+    expect(game_cell_count(g) == 1, "Primeira celula da segunda fase nao foi coletada", g);
+    land(g, 326, 228);
+    walk(g, 337);
+    land(g, 450, 228);
+    land(g, 501, 197);
+    expect(game_cell_count(g) == 2, "Segunda celula da segunda fase nao foi coletada", g);
+    land(g, 577, 165);
+    expect(game_cell_count(g) == 3, "Terceira celula da segunda fase nao foi coletada", g);
+
+    walk(g, 629);
+    Game restarted = *g;
+    for (unsigned step = 0; restarted.falls == g->falls && step < 60; ++step)
+        game_step(&restarted, (Input){.right = true});
+    expect(restarted.falls == g->falls + 1 && restarted.checkpoint == 2 &&
+           game_cell_count(&restarted) == 3, "Queda no reservatorio nao retornou ao farol", &restarted);
+    restarted.best_ticks = 103;
+    const unsigned before_restart = restarted.tick;
+    game_restart(&restarted);
+    expect(restarted.level_index == 1 && game_level(&restarted) == &levels[1] &&
+           restarted.tick == before_restart && restarted.falls == g->falls + 1 &&
+           restarted.best_ticks == 103 && !restarted.new_record,
+           "Reinicio mudou a fase ou apagou estatisticas da sessao", &restarted);
+    expect_local_reset(&restarted);
+
+    land(g, 711, 228);
+    land(g, 781, 228);
+    advance_at_antenna(g);
 }
 
 int main(void)
@@ -154,6 +268,11 @@ int main(void)
     check_restart();
     Game game;
     game_start(&game);
+    check_first_level(&game);
+    check_second_level(&game);
+    expect(game.level_index == 2 && game_level(&game) == &levels[2],
+           "Sequencia nao chegou a terceira fase", &game);
+    const Level *level = game_level(&game);
 
     walk(&game, 107);
     land(&game, 172, 185);
@@ -193,7 +312,7 @@ int main(void)
         game_step(&no_boost, (Input){.right = true, .jump_pressed = step == 0,
                                      .jump_held = true});
     expect(no_boost.falls == 1 && no_boost.checkpoint == 2 &&
-           fabsf(no_boost.player.x - beacons[1].x) < .1f,
+           fabsf(no_boost.player.x - level->beacons[1].x) < .1f,
            "Salto simples atravessou o vao ou o retorno nao foi ao farol anterior", &no_boost);
 
     navigate(&game, 1298, true, CROSSING_BOOST);
@@ -244,11 +363,12 @@ int main(void)
     expect(varied_pixels > VIEW_WIDTH * VIEW_HEIGHT / 2, "Quadro final vazio", &game);
 
     const unsigned record = game.best_ticks;
-    game_restart(&game);
-    expect(game.mode == PLAYING && !game.checkpoint && game.falls == 0 &&
+    game_new_run(&game);
+    expect(game.mode == PLAYING && game.level_index == 0 && game.tick == 0 &&
+           game.level_tick == 0 && !game.checkpoint && game.falls == 0 &&
            game.player.boost_available && game_cell_count(&game) == 0 &&
            game.best_ticks == record && !game.new_record,
-           "Reinicio nao restaurou o estado inicial ou perdeu o recorde", &game);
-    puts("TATE: percurso, treino de impulso, tres farois, descargas, reinicio, recorde e antena verificados.");
+           "Nova sessao nao voltou ao inicio ou perdeu o recorde", &game);
+    puts("TATE: tres setores completos, impulso, farois, descargas, reinicio, recorde e antenas verificados.");
     return EXIT_SUCCESS;
 }

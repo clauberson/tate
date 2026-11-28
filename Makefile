@@ -7,13 +7,13 @@ override CFLAGS += -std=c17 -Wall -Wextra -Wpedantic
 .PHONY: all check clean
 all: tate
 
-tate: main.o game.o render.o
+tate: main.o game.o levels.o render.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS) $(shell $(PKG_CONFIG) --libs x11 xext) -lm
 
 main.o: override CPPFLAGS += $(shell $(PKG_CONFIG) --cflags x11 xext)
-main.o game.o render.o check.o: game.h
+main.o game.o levels.o render.o check.o: game.h
 
-tate-check: check.o game.o render.o
+tate-check: check.o game.o levels.o render.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS) -lm
 
 check: tate-check

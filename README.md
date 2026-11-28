@@ -1,17 +1,17 @@
 # TATE — Estação à deriva
 
-Protótipo de jogo de plataforma nativo para Linux. Uma estação em órbita perdeu o sinal.
-Atravesse os passadiços, recolha três células de energia e reative a antena.
+Protótipo de plataforma nativo para Linux. Uma estação em órbita perdeu o sinal.
+Recolha as células de cada setor e use a antena para liberar o próximo.
 
-Segure o salto para subir mais alto. No ar, use o impulso para atravessar o maior
-vão da fase. Você tem um impulso por salto e recupera a carga quando toca uma
-plataforma. Antes do maior vão há um trecho para treinar o impulso: uma plataforma
-alta que só se alcança com ele, com chão firme embaixo. As descargas sinalizam antes
-de ligar. Passe durante o intervalo ou salte por cima delas.
+| Fase | Desafio |
+| --- | --- |
+| 1. Oficina | Suba pelos passadiços, encontre duas células e cruze o primeiro vão |
+| 2. Reservatório | Recolha três células entre vãos e descargas que sinalizam antes de ligar |
+| 3. Anel Externo | Treine o impulso com chão firme embaixo e use-o para cruzar o maior vão da estação |
 
-Ao passar por um farol, você ativa um ponto de retorno. Se cair no líquido ou
-tocar uma descarga ativa, volta ao último farol ou à entrada com as células já
-coletadas.
+Segure o salto para subir mais alto. No ar, use o impulso na direção em que o
+astronauta olha. A carga recarrega quando você pousa. Se cair ou tocar uma
+descarga ativa, volte ao último farol da fase com as células já coletadas.
 
 ## Compilar e jogar
 
@@ -26,26 +26,26 @@ make
 
 | Teclas | Ação |
 | --- | --- |
-| Enter | Inicia, continua após uma pausa ou joga de novo |
+| Enter | Inicia, avança para a próxima fase, retoma após uma pausa ou joga de novo |
 | ← / → ou A / D | Move para os lados |
 | Espaço, ↑ ou W | Pula. Segure para saltar mais alto |
-| Shift ou X | Dá um impulso na direção em que você está olhando, no ar |
-| E | Ativa a antena quando estiver ao alcance |
+| Shift ou X | Dá um impulso no ar |
+| E | Ativa a antena quando estiver ao alcance e com as células da fase |
 | P | Pausa ou continua |
-| R | Segure por meio segundo para reiniciar a fase. Na pausa, reinicia na hora |
+| R | Segure por meio segundo para reiniciar a fase atual. Na pausa, reinicia na hora |
 | F11 | Alterna tela cheia em gerenciadores de janelas compatíveis |
+| Esc | Pausa durante a partida. Nos menus, fecha o jogo |
 
-A imagem cresce em múltiplos inteiros do tamanho original, com bordas pretas, para
-que todos os pixels tenham o mesmo tamanho. O melhor tempo fica salvo em
-`~/.local/share/tate/recorde`, ou em `$XDG_DATA_HOME/tate/recorde` quando essa
-variável está definida.
-| Esc | Pausa. Na pausa, no título ou no fim da fase, fecha o jogo |
+O tempo conta enquanto você joga e continua acumulado ao reiniciar uma fase.
+O recorde da campanha completa fica em `~/.local/share/tate/recorde-campanha`
+ou em `$XDG_DATA_HOME/tate/recorde-campanha`. A imagem cresce em múltiplos
+inteiros do tamanho original, mantendo a proporção dos pixels.
 
 ## Verificar
 
-`make check` testa o percurso até a antena, o treino e a travessia com impulso, os
-faróis, as descargas, o reinício segurando R e o recorde. O teste funciona sem um
-servidor gráfico.
+`make check` percorre as três fases. Verifica a coleta, o avanço pelas
+antenas, o impulso, as descargas, o reinício da fase atual e o recorde final.
+O teste funciona sem um servidor gráfico.
 
-A fase, o astronauta e os gráficos foram criados para o TATE. A lógica está em
-`game.c`, o desenho em `render.c` e a janela e os controles em `main.c`.
+Os mapas originais do TATE estão em `levels.c`, a lógica em `game.c`, o desenho
+em `render.c` e a janela e os controles em `main.c`.
