@@ -1,5 +1,7 @@
 # TATE — Estação à deriva
 
+**English overview:** A native C17 Linux platformer prototype with three stages, X11 rendering and automated headless gameplay verification. Build with `make`, play with `./tate` and verify with `make check`.
+
 Protótipo de plataforma nativo para Linux. Uma estação em órbita perdeu o sinal.
 Recolha as células de cada setor e use a antena para liberar o próximo.
 
@@ -49,3 +51,24 @@ O teste funciona sem um servidor gráfico.
 
 Os mapas originais do TATE estão em `levels.c`, a lógica em `game.c`, o desenho
 em `render.c` e a janela e os controles em `main.c`.
+
+## Arquitetura / Architecture
+
+| Arquivo | Responsabilidade |
+| --- | --- |
+| `levels.c` | Mapas e configuração das fases |
+| `game.c` | Simulação, regras e progressão |
+| `render.c` | Desenho da cena e interface |
+| `main.c` | Janela e controles |
+
+```mermaid
+flowchart LR
+    A[Input / X11] --> B[Game logic]
+    C[Level data] --> B
+    B --> D[Renderer]
+    B --> E[Campaign record]
+```
+
+## Colaboração / Contributing
+
+Inclua passos de reprodução e ambiente Linux ao relatar um problema. Execute `make check` para alterações de lógica, além de verificar manualmente a experiência gráfica quando necessário. Consulte o licenciamento do repositório antes de redistribuir o código.
