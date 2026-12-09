@@ -3,6 +3,7 @@
 [English](README.md) · **Português (Brasil)**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/clauberson/tate/actions/workflows/ci.yml/badge.svg)](https://github.com/clauberson/tate/actions/workflows/ci.yml)
 
 **English overview:** A native C17 Linux platformer prototype with three stages, X11 rendering and automated headless gameplay verification. Build with `make`, play with `./tate` and verify with `make check`.
 
