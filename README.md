@@ -3,6 +3,7 @@
 **English** · [Português (Brasil)](README.pt-BR.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/clauberson/tate/actions/workflows/ci.yml/badge.svg)](https://github.com/clauberson/tate/actions/workflows/ci.yml)
 
 A native Linux platformer prototype. An orbiting station has lost its signal. Collect each sector's cells and use its antenna to unlock the next stage.
 
