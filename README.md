@@ -1,65 +1,56 @@
-# TATE — Estação à deriva
+# TATE — Adrift Station
 
-**English overview:** A native C17 Linux platformer prototype with three stages, X11 rendering and automated headless gameplay verification. Build with `make`, play with `./tate` and verify with `make check`.
+**English** · [Português (Brasil)](README.pt-BR.md)
 
-Protótipo de plataforma nativo para Linux. Uma estação em órbita perdeu o sinal.
-Recolha as células de cada setor e use a antena para liberar o próximo.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-| Fase | Desafio |
+A native Linux platformer prototype. An orbiting station has lost its signal. Collect each sector's cells and use its antenna to unlock the next stage.
+
+| Stage | Challenge |
 | --- | --- |
-| 1. Oficina | Suba pelos passadiços, encontre duas células e cruze o primeiro vão |
-| 2. Reservatório | Recolha três células entre vãos e descargas que sinalizam antes de ligar |
-| 3. Anel Externo | Treine o impulso com chão firme embaixo e use-o para cruzar o maior vão da estação |
+| 1. Workshop | Climb walkways, find two cells and cross the first gap |
+| 2. Reservoir | Collect three cells between gaps and electrical discharges that signal before activation |
+| 3. Outer Ring | Practice the dash over solid ground and use it to cross the station's largest gap |
 
-Segure o salto para subir mais alto. No ar, use o impulso na direção em que o
-astronauta olha. A carga recarrega quando você pousa. Se cair ou tocar uma
-descarga ativa, volte ao último farol da fase com as células já coletadas.
+Hold jump to rise higher. While airborne, dash in the direction the astronaut is facing. The charge replenishes on landing. Falling or touching an active discharge returns you to the last beacon with collected cells preserved.
 
-## Compilar e jogar
+## Build and play
 
-Use um compilador C17, Make, pkg-config e os cabeçalhos da libX11 e da libXext.
-No Debian e Ubuntu, os pacotes correspondentes são `build-essential`, `pkg-config`,
-`libx11-dev` e `libxext-dev`. O jogo usa uma sessão X11 ou Wayland com XWayland.
+Use a C17 compiler, Make, pkg-config and the libX11 and libXext headers. On Debian and Ubuntu, install `build-essential`, `pkg-config`, `libx11-dev` and `libxext-dev`. The game uses X11 or a Wayland session with XWayland.
 
 ```bash
 make
 ./tate
 ```
 
-| Teclas | Ação |
+| Key | Action |
 | --- | --- |
-| Enter | Inicia, avança para a próxima fase, retoma após uma pausa ou joga de novo |
-| ← / → ou A / D | Move para os lados |
-| Espaço, ↑ ou W | Pula. Segure para saltar mais alto |
-| Shift ou X | Dá um impulso no ar |
-| E | Ativa a antena quando estiver ao alcance e com as células da fase |
-| P | Pausa ou continua |
-| R | Segure por meio segundo para reiniciar a fase atual. Na pausa, reinicia na hora |
-| F11 | Alterna tela cheia em gerenciadores de janelas compatíveis |
-| Esc | Pausa durante a partida. Nos menus, fecha o jogo |
+| Enter | Start, advance to the next stage, resume or play again |
+| ← / → or A / D | Move sideways |
+| Space, ↑ or W | Jump; hold to jump higher |
+| Shift or X | Dash in the air |
+| E | Activate the antenna when within reach and all stage cells are collected |
+| P | Pause or resume |
+| R | Hold for half a second to restart the current stage; immediate when paused |
+| F11 | Toggle fullscreen on compatible window managers |
+| Esc | Pause during play; exit from menus |
 
-O tempo conta enquanto você joga e continua acumulado ao reiniciar uma fase.
-O recorde da campanha completa fica em `~/.local/share/tate/recorde-campanha`
-ou em `$XDG_DATA_HOME/tate/recorde-campanha`. A imagem cresce em múltiplos
-inteiros do tamanho original, mantendo a proporção dos pixels.
+Time accrues while playing and continues when restarting a stage. The full-campaign record is saved in `~/.local/share/tate/recorde-campanha` or `$XDG_DATA_HOME/tate/recorde-campanha`. The image scales by integer multiples of its original size, preserving pixel proportions.
 
-## Verificar
+## Verification
 
-`make check` percorre as três fases. Verifica a coleta, o avanço pelas
-antenas, o impulso, as descargas, o reinício da fase atual e o recorde final.
-O teste funciona sem um servidor gráfico.
+`make check` traverses all three stages and checks collection, antenna progression, dashing, discharges, stage restart and the final record. It works without a display server.
 
-Os mapas originais do TATE estão em `levels.c`, a lógica em `game.c`, o desenho
-em `render.c` e a janela e os controles em `main.c`.
+The original TATE maps are in `levels.c`, logic in `game.c`, drawing in `render.c`, and window and controls in `main.c`.
 
-## Arquitetura / Architecture
+## Architecture
 
-| Arquivo | Responsabilidade |
+| File | Responsibility |
 | --- | --- |
-| `levels.c` | Mapas e configuração das fases |
-| `game.c` | Simulação, regras e progressão |
-| `render.c` | Desenho da cena e interface |
-| `main.c` | Janela e controles |
+| `levels.c` | Stage maps and configuration |
+| `game.c` | Simulation, rules and progression |
+| `render.c` | Scene and interface rendering |
+| `main.c` | Window and controls |
 
 ```mermaid
 flowchart LR
@@ -69,6 +60,10 @@ flowchart LR
     B --> E[Campaign record]
 ```
 
-## Colaboração / Contributing
+## Contributing
 
-Inclua passos de reprodução e ambiente Linux ao relatar um problema. Execute `make check` para alterações de lógica, além de verificar manualmente a experiência gráfica quando necessário. Consulte o licenciamento do repositório antes de redistribuir o código.
+Include reproduction steps and your Linux environment when reporting problems. Run `make check` for logic changes and manually check graphics when necessary.
+
+## License
+
+Original code and documentation are licensed under [MIT](LICENSE), subject to the exclusions and attributions in [NOTICE](NOTICE).
