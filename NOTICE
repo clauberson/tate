@@ -1,0 +1,3 @@
+# Third-party notices and license scope
+
+The MIT license applies to original project source and documentation to the extent owned by the project author. X11 and Xext are external system libraries and retain their respective licenses. No vendored third-party media or separately licensed source files were identified in the tracked tree and source inspection. This is not an exhaustive provenance audit.
